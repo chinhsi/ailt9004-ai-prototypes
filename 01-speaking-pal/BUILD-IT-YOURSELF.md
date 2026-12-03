@@ -17,3 +17,5 @@ Keep it under 250 lines and comment the main functions.
 ```
 
 Then test it. Ask the agent to fix anything that does not work ("the Talk button does nothing in Safari — show a message instead"). Finally ask: "Explain to me, line by line, what buildSystemPrompt does."
+
+Optional teacher demo: add an explicit paid GPT-4.1 Mini chat preset and Microsoft MAI Voice 2.1 Flash speech output using the existing OpenRouter key. Keep free browser speech as the default. The TTS request goes to https://openrouter.ai/api/v1/audio/speech with model, input (reply only), a supported full voice ID, and response_format mp3. Read binary audio rather than JSON on success; verify its format and play it through an audio element with controls. Preserve text on speech failure; do not silently fall back. Cancel old speech requests and audio on a new turn or microphone start, and prevent stale clips from playing. Cache a few clips in memory for replay. Show model identity, generation times and AI-voice disclosure. Verify current model/voice IDs at https://openrouter.ai/api/v1/audio/speech/models before implementation. Never put keys in source files.
