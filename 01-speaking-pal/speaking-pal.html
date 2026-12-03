@@ -59,7 +59,8 @@
         <option selected>Intermediate (Secondary 1–3)</option>
         <option>Advanced (Secondary 4–6)</option>
       </select></div>
-    <div class="row"><label>Voice</label><select id="voice"><option value="">(auto — best available)</option></select></div>
+    <div class="row"><label>Voice</label><select id="voice"><option value="">(auto — preferred available voice)</option></select><button class="act" id="testVoice" type="button">Test voice</button></div>
+    <p class="hint" id="voiceInfo" aria-live="polite">Loading available voices…</p>
     <div class="row"><label>Scenario presets</label>
       <select id="scenarioPreset">
         <option value="">(pick one, or write your own below)</option>
@@ -178,28 +179,62 @@ function voiceScore(v) {
   if (n.includes('premium') || n.includes('enhanced')) return 2;
   return 1;
 }
+function voiceId(v) { return v.voiceURI || v.name; }
+function pickVoice() {
+  const list = voicesForLang();
+  const chosen = $('voice').value;
+  if (chosen) return list.find(v => voiceId(v) === chosen || v.name === chosen) || null;
+  return list.sort((a, b) => voiceScore(b) - voiceScore(a))[0] || null;
+}
+function updateVoiceInfo() {
+  const v = pickVoice();
+  $('testVoice').disabled = !v;
+  $('voiceInfo').textContent = v
+    ? ($('voice').value ? 'Selected voice: ' : 'Auto selected: ') + v.name + '. ' +
+      (v.localService ? 'Provided by your device. ' : 'Provided online. ') +
+      'Auto may already use this same voice. “Online” describes the connection, not voice quality. Use Test voice to compare.'
+    : 'No matching voice is ready. Choose another voice or wait for the voice list to load.';
+}
 function fillVoices() {
   const sel = $('voice'); const list = voicesForLang().sort((a, b) => voiceScore(b) - voiceScore(a));
-  let saved = ''; try { saved = localStorage.getItem('sp_voice_' + ttsLang()) || ''; } catch (e) {}
-  sel.innerHTML = '<option value="">(auto — best available)</option>' + list.map(v => `<option value="${v.name}"${v.name === saved ? ' selected' : ''}>${v.name}${v.localService ? '' : ' (online)'}</option>`).join('');
-  if (!list.length) sel.innerHTML += '<option value="" disabled>No voice installed for this language</option>';
+  let saved = sel.value;
+  try { saved = saved || localStorage.getItem('sp_voice_' + ttsLang()) || ''; } catch (e) {}
+  const options = [];
+  function option(value, label) {
+    const o = document.createElement('option'); o.value = value; o.textContent = label; options.push(o);
+  }
+  option('', '(auto — preferred available voice)');
+  list.forEach(v => option(voiceId(v), v.name + (v.localService ? ' (on device)' : ' (online)')));
+  const matched = list.find(v => voiceId(v) === saved || v.name === saved);
+  if (saved && !matched) option(saved, 'Saved voice unavailable — choose another voice');
+  sel.replaceChildren(...options);
+  sel.value = matched ? voiceId(matched) : saved;
+  updateVoiceInfo();
 }
-function pickVoice() {
-  const list = voicesForLang(); if (!list.length) return null;
-  const chosen = $('voice').value; const v = list.find(v => v.name === chosen);
-  return v || list.sort((a, b) => voiceScore(b) - voiceScore(a))[0];
-}
-function speak(text) {
-  if (!$('speak').checked || !('speechSynthesis' in window)) return;
+function speak(text, preview = false) {
+  if ((!preview && !$('speak').checked) || !('speechSynthesis' in window)) return;
   speechSynthesis.cancel();
+  const v = pickVoice();
+  if (!v) { updateVoiceInfo(); return; }
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = ttsLang(); u.rate = 0.95; u.pitch = 1;
-  const v = pickVoice(); if (v) u.voice = v;
+  u.voice = v; u.lang = v.lang; u.rate = 0.95; u.pitch = 1;
+  u.onerror = e => {
+    if (['canceled', 'interrupted'].includes(e.error)) return;
+    $('voiceInfo').textContent = 'This voice could not play (' + e.error + '). Choose another voice and use Test voice.';
+  };
   speechSynthesis.speak(u);
 }
 if ('speechSynthesis' in window) { speechSynthesis.onvoiceschanged = fillVoices; fillVoices(); }
+else { $('testVoice').disabled = true; $('voiceInfo').textContent = 'This browser does not support reading replies aloud.'; }
 $('lang').addEventListener('change', fillVoices);
-$('voice').addEventListener('change', () => { try { localStorage.setItem('sp_voice_' + ttsLang(), $('voice').value); } catch (e) {} });
+$('voice').addEventListener('change', () => {
+  try { localStorage.setItem('sp_voice_' + ttsLang(), $('voice').value); } catch (e) {}
+  updateVoiceInfo();
+});
+$('testVoice').onclick = () => {
+  const sample = { 'en-US': 'Hello! What would you like to have for lunch today?', 'zh-CN': '你好！今天想吃点什么？要不要先来一杯奶茶？', 'yue-Hant-HK': '你好呀！今日想食啲乜嘢？要唔要先嚟杯奶茶？' }[$('lang').value];
+  speak(sample, true);
+};
 function setupRecognition() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { $('mic').disabled = true; $('mic').title = 'Voice input not supported in this browser — use Chrome or Edge'; sys('Voice input is not supported in this browser. Use Chrome or Edge, or type instead.'); return; }
