@@ -37,3 +37,5 @@ The key is saved only inside your browser (localStorage). The file itself never 
 ## Build it yourself with the CLI
 
 Open OpenCode in an empty folder and paste the prompt in `BUILD-IT-YOURSELF.md`. Then compare: did the agent's version name the irony type? Did it remember the rate limit? Did it think about who gets mocked?
+
+**Model update (3 December 2026):** the Free preset now uses Baidu ERNIE Flash with two NVIDIA Nemotron backups. Recognised old built-in lists saved in this browser update automatically; your keys, custom endpoint and teacher prompt stay saved. Retired models are skipped immediately. If every model is unavailable, open Settings and choose the Free preset, or wait a minute and try again. Availability changes; check <https://openrouter.ai/models> for replacements.

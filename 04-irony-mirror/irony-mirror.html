@@ -78,13 +78,13 @@
 <section id="settings" class="panel hidden">
   <div class="row"><label>Model preset</label>
     <select id="preset">
-      <option value="https://openrouter.ai/api/v1|qwen/qwen3.8-27b:free, inclusionai/ling-3.0-flash-fin:free, nvidia/nemotron-3-super-120b-a12b:free, nex-agi/nex-n2.5-pro:free">OpenRouter (free models, works in Hong Kong)</option>
-      <option value="https://openrouter.ai/api/v1|qwen/qwen3-max, moonshotai/kimi-k2.6, deepseek/deepseek-v4-pro-0813">OpenRouter Premium (needs credit; better Chinese)</option>
+      <option value="https://openrouter.ai/api/v1|baidu/ernie-5.5-flash-preview:free, nvidia/nemotron-3.5-lightning:free, nvidia/nemotron-3-ultra-550b-a55b:free">OpenRouter (free models, works in Hong Kong)</option>
+      <option value="https://openrouter.ai/api/v1|qwen/qwen3.8-max-0902, moonshotai/kimi-k2.6, deepseek/deepseek-v4-pro-0813, baidu/ernie-5.5-flash-preview:free, nvidia/nemotron-3.5-lightning:free, nvidia/nemotron-3-ultra-550b-a55b:free">OpenRouter Premium (needs credit; falls back to free)</option>
       <option value="custom">Custom (any OpenAI-compatible endpoint)</option>
     </select></div>
   <div class="row"><label>API key</label><input id="apiKey" type="password" placeholder="paste your key from openrouter.ai/keys"></div>
   <div class="row"><label>Base URL</label><input id="baseUrl" value="https://openrouter.ai/api/v1"></div>
-  <div class="row"><label>Model(s)</label><input id="model" value="qwen/qwen3.8-27b:free, inclusionai/ling-3.0-flash-fin:free, nvidia/nemotron-3-super-120b-a12b:free, nex-agi/nex-n2.5-pro:free"></div>
+  <div class="row"><label>Model(s)</label><input id="model" value="baidu/ernie-5.5-flash-preview:free, nvidia/nemotron-3.5-lightning:free, nvidia/nemotron-3-ultra-550b-a55b:free"></div>
   <div class="row"><label>Output language</label>
     <select id="lang">
       <option value="Traditional Chinese written standard Chinese 書面語 as in Hong Kong textbooks — NOT Cantonese colloquial: never use 嘅 係 喺 緊 嗰 冇 咗 啲 佢 乜 點解 邊度; use 的 是 在 正在 那 沒有 了 些 他/她 什麼 為什麼 哪裏">Chinese 中文（書面語）</option>
@@ -289,6 +289,26 @@ Output ONLY the JSON object. No code fences, no commentary.`;
   const v = load(id, null); if (v !== null) $(id).value = v;
   $(id).addEventListener('change', () => store(id, $(id).value));
 });
+// Upgrade recognised old built-in lists only; keep custom endpoints, keys and teacher prompts.
+if ($('baseUrl').value.trim().replace(/\/+$/, '') === 'https://openrouter.ai/api/v1') {
+  const oldFreeNames = new Set(['qwen3.8-27b:free', 'ling-3.0-flash-fin:free', 'nemotron-3-super-120b-a12b:free', 'nex-n2.5-pro:free']);
+  const names = $('model').value.split(',').map(m => m.trim().split('/').pop()).filter(Boolean);
+  let replacement = '';
+  if (names.length && names.every(m => oldFreeNames.has(m))) replacement = $('preset').options[0].value.split('|')[1];
+  else if (names.join(',') === 'qwen3-max,kimi-k2.6,deepseek-v4-pro-0813') replacement = $('preset').options[1].value.split('|')[1];
+  if (replacement) { $('model').value = replacement; store('model', replacement); }
+}
+function syncPreset() {
+  const base = $('baseUrl').value.trim().replace(/\/+$/, '');
+  const models = $('model').value.split(',').map(m => m.trim()).filter(Boolean).join(',');
+  const match = [...$('preset').options].find(o => {
+    const [b, m] = o.value.split('|');
+    return b === base && m && m.split(',').map(x => x.trim()).join(',') === models;
+  });
+  $('preset').value = match ? match.value : 'custom';
+}
+syncPreset();
+['baseUrl', 'model'].forEach(id => $(id).addEventListener('change', syncPreset));
 $('preset').addEventListener('change', () => {
   if ($('preset').value === 'custom') return;
   const [b, m] = $('preset').value.split('|'); $('baseUrl').value = b; $('model').value = m; store('baseUrl', b); store('model', m);
@@ -313,15 +333,17 @@ function systemPrompt() {
 }
 
 // ---------- the AI call: any OpenAI-compatible /chat/completions ----------
-const unpaid = new Set();
+const skippedModels = new Set();   // unavailable models, scoped to endpoint + API key
 async function callAI(word, statusEl) {
   const key = $('apiKey').value.trim();
   if (!key) throw new Error('Please paste your API key in Settings (free key: openrouter.ai/keys).');
   const base = $('baseUrl').value.trim().replace(/\/+$/, '');
   const models = $('model').value.split(',').map(m => m.trim()).filter(Boolean);
+  if (!models.length) throw new Error('No model set. Choose the Free preset in Settings.');
   let lastErr = null;
   for (const model of models) {
-    if (unpaid.has(model)) continue;
+    const skipKey = JSON.stringify([base, key, model]);
+    if (skippedModels.has(skipKey)) continue;
     for (let attempt = 0; attempt < 2; attempt++) {
       statusEl.textContent = 'Thinking with ' + model + '…';
       const body = { model, temperature: 0.9, messages: [{ role: 'system', content: systemPrompt() }, { role: 'user', content: 'Word: ' + word }] };
@@ -342,13 +364,18 @@ async function callAI(word, statusEl) {
       }
       lastErr = new Error((data.error && (data.error.message || data.error)) ? (data.error.message || JSON.stringify(data.error)) : 'HTTP ' + r.status);
       const msg = lastErr.message;
-      if (r.status === 402 || /credit|insufficient|payment/i.test(msg)) { unpaid.add(model); break; }
-      if (r.status === 403 || /region|billing address|not have access|not available in/i.test(msg)) { unpaid.add(model); break; }
-      if (![429, 502, 503, 404].includes(r.status)) throw lastErr;
-      await new Promise(res => setTimeout(res, 1500));
+      if ([404, 410].includes(r.status) || /no longer available|no provider|no endpoints|model.*(?:not found|does not exist)/i.test(msg)) {
+        skippedModels.add(skipKey);
+        statusEl.textContent = 'This model has been retired; trying the next model…';
+        break;
+      }
+      if (r.status === 402 || /credit|insufficient|payment/i.test(msg)) { skippedModels.add(skipKey); break; }
+      if (r.status === 403 || /region|billing address|not have access|not available in/i.test(msg)) { skippedModels.add(skipKey); break; }
+      if (![429, 502, 503].includes(r.status) && !/overloaded|capacity|upstream/i.test(msg)) throw lastErr;
+      if (attempt === 0) await new Promise(res => setTimeout(res, 1500));
     }
   }
-  throw lastErr || new Error('No model available.');
+  throw new Error('None of the selected models could reply. Open Settings and choose the Free preset, or wait a minute and try again. For retired models, check openrouter.ai/models for available replacements.' + (lastErr ? ' Last problem: ' + lastErr.message : ''));
 }
 function parseJSON(text) {
   let t = text.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
