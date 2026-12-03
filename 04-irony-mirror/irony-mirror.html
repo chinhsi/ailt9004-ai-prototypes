@@ -73,7 +73,7 @@
   </div>
 </header>
 <main>
-<p class="hint" id="buildInfo">Version 2026-12-03.2</p>
+<p class="hint" id="buildInfo">Version 2026-12-03.3</p>
 
 <!-- ============ Settings ============ -->
 <section id="settings" class="panel hidden">
@@ -81,6 +81,7 @@
     <select id="preset">
       <option value="https://openrouter.ai/api/v1|baidu/ernie-5.5-flash-preview:free, nvidia/nemotron-3.5-lightning:free, nvidia/nemotron-3-ultra-550b-a55b:free">OpenRouter (free models, works in Hong Kong)</option>
       <option value="https://openrouter.ai/api/v1|qwen/qwen3.8-max-0902, moonshotai/kimi-k2.6, deepseek/deepseek-v4-pro-0813, baidu/ernie-5.5-flash-preview:free, nvidia/nemotron-3.5-lightning:free, nvidia/nemotron-3-ultra-550b-a55b:free">OpenRouter Premium (needs credit; falls back to free)</option>
+      <option value="https://openrouter.ai/api/v1|openai/gpt-4.1-mini">OpenRouter GPT-4.1 Mini — classroom demo (paid; single model)</option>
       <option value="custom">Custom (any OpenAI-compatible endpoint)</option>
     </select></div>
   <div class="row"><label>API key</label><input id="apiKey" type="password" placeholder="paste your key from openrouter.ai/keys"></div>
@@ -300,6 +301,13 @@ if ($('baseUrl').value.trim().replace(/\/+$/, '') === 'https://openrouter.ai/api
   else if (names.join(',') === 'qwen3-max,kimi-k2.6,deepseek-v4-pro-0813') replacement = $('preset').options[1].value.split('|')[1];
   if (replacement) { $('model').value = replacement; store('model', replacement); }
 }
+// Explicit classroom link selects GPT using the existing OpenRouter key; no request is sent here.
+if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('preset') === 'gpt') {
+  const changed = $('model').value !== 'openai/gpt-4.1-mini';
+  $('baseUrl').value = 'https://openrouter.ai/api/v1'; $('model').value = 'openai/gpt-4.1-mini';
+  store('baseUrl', $('baseUrl').value); store('model', $('model').value);
+  if (changed) store('cache', '{}');
+}
 function syncPreset() {
   const base = $('baseUrl').value.trim().replace(/\/+$/, '');
   const models = $('model').value.split(',').map(m => m.trim()).filter(Boolean).join(',');
@@ -308,19 +316,19 @@ function syncPreset() {
     return b === base && m && m.split(',').map(x => x.trim()).join(',') === models;
   });
   $('preset').value = match ? match.value : 'custom';
-  $('buildInfo').textContent = 'Version 2026-12-03.2 · First text model: ' + (models.split(',')[0] || 'none selected');
+  $('buildInfo').textContent = 'Version 2026-12-03.3 · First text model: ' + (models.split(',')[0] || 'none selected');
 }
 syncPreset();
-['baseUrl', 'model'].forEach(id => $(id).addEventListener('change', syncPreset));
+['baseUrl', 'model'].forEach(id => $(id).addEventListener('change', () => { syncPreset(); clearModelCache(); }));
 $('preset').addEventListener('change', () => {
   if ($('preset').value === 'custom') return;
   const [b, m] = $('preset').value.split('|'); $('baseUrl').value = b; $('model').value = m; store('baseUrl', b); store('model', m);
-  syncPreset();
+  syncPreset(); clearModelCache();
 });
 $('resetModels').addEventListener('click', () => {
   const [base, models] = $('preset').options[0].value.split('|');
   $('baseUrl').value = base; $('model').value = models;
-  store('baseUrl', base); store('model', models); skippedModels.clear(); syncPreset();
+  store('baseUrl', base); store('model', models); skippedModels.clear(); syncPreset(); clearModelCache();
 });
 function providerRows() { const p = $('imgProvider').value; $('imgRow').classList.toggle('hidden', p !== 'openai'); $('pollRow').classList.toggle('hidden', p !== 'pollinations-key'); }
 $('imgProvider').addEventListener('change', providerRows); providerRows();
@@ -349,42 +357,50 @@ async function callAI(word, statusEl) {
   const base = $('baseUrl').value.trim().replace(/\/+$/, '');
   const models = $('model').value.split(',').map(m => m.trim()).filter(Boolean);
   if (!models.length) throw new Error('No model set. Choose the Free preset in Settings.');
+  const started = Date.now();
+  const gptDemo = base === 'https://openrouter.ai/api/v1' && models.length === 1 && models[0] === 'openai/gpt-4.1-mini';
   let lastErr = null;
   for (const model of models) {
     const skipKey = JSON.stringify([base, key, model]);
     if (skippedModels.has(skipKey)) continue;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < (gptDemo ? 1 : 2); attempt++) {
       statusEl.textContent = 'Thinking with ' + model + '…';
-      const body = { model, temperature: 0.9, messages: [{ role: 'system', content: systemPrompt() }, { role: 'user', content: 'Word: ' + word }] };
+      const body = { model, stream: false, temperature: 0.9, messages: [{ role: 'system', content: systemPrompt() }, { role: 'user', content: 'Word: ' + word }] };
+      if (gptDemo) { body.max_tokens = 4096; body.response_format = { type: 'json_object' }; body.provider = { sort: 'latency', require_parameters: true }; }
       let r, data;
       const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), 30000);   // free endpoints sometimes hang: 30 s cap
       try {
         r = await fetch(base + '/chat/completions', { method: 'POST', signal: ac.signal, headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key, 'X-Title': 'Irony Mirror (AILT9004)' }, body: JSON.stringify(body) });
-        data = await r.json().catch(() => ({}));
+        data = await r.json().catch(() => ({ error: { code: r.ok ? 502 : r.status, message: 'The provider returned an unreadable response instead of JSON.' } }));
       } catch (e) { lastErr = new Error(e.name === 'AbortError' ? model + ' did not answer within 30 s' : 'Network error: ' + e.message); clearTimeout(timer); continue; }
       clearTimeout(timer);
-      if (r.ok && data.choices && data.choices[0]) {
-        const c = data.choices[0].message.content;
+      const choice = data && data.choices && data.choices[0];
+      if (r.ok && data && !data.error && choice && !choice.error && choice.message) {
+        const c = choice.message.content;
         const text = Array.isArray(c) ? c.map(p => p.text || '').join('') : (c || '');
         const parsed = parseJSON(text);
-        if (parsed) return parsed;
-        lastErr = new Error('The model did not return valid JSON; trying again.');
+        if (parsed) { $('buildInfo').textContent = 'Version 2026-12-03.3 · Replied with: ' + model + ' · ' + ((Date.now() - started) / 1000).toFixed(1) + ' s'; return parsed; }
+        lastErr = new Error(choice.finish_reason === 'length' ? 'The provider cut off the reply before the result was complete.' : 'The model did not return the required JSON fields.');
         continue;
       }
-      lastErr = new Error((data.error && (data.error.message || data.error)) ? (data.error.message || JSON.stringify(data.error)) : 'HTTP ' + r.status);
+      const error = (data && data.error) || (choice && choice.error);
+      const embeddedCode = Number(error && error.code);
+      const code = r.ok ? (embeddedCode >= 400 && embeddedCode <= 599 ? embeddedCode : 502) : r.status;
+      lastErr = new Error(error ? (error.message || (typeof error === 'string' ? error : JSON.stringify(error))) : (r.ok ? 'The provider accepted the request but returned no chat response.' : 'HTTP ' + r.status));
       const msg = lastErr.message;
-      if ([404, 410].includes(r.status) || /no longer available|no provider|no endpoints|model.*(?:not found|does not exist)/i.test(msg)) {
+      if (gptDemo && [401, 402, 403].includes(code)) throw lastErr;
+      if ([404, 410].includes(code) || /no longer available|no provider|no endpoints|model.*(?:not found|does not exist)/i.test(msg)) {
         skippedModels.add(skipKey);
         statusEl.textContent = 'This model has been retired; trying the next model…';
         break;
       }
-      if (r.status === 402 || /credit|insufficient|payment/i.test(msg)) { skippedModels.add(skipKey); break; }
-      if (r.status === 403 || /region|billing address|not have access|not available in/i.test(msg)) { skippedModels.add(skipKey); break; }
-      if (![429, 502, 503].includes(r.status) && !/overloaded|capacity|upstream/i.test(msg)) throw lastErr;
-      if (attempt === 0) await new Promise(res => setTimeout(res, 1500));
+      if (code === 402 || /credit|insufficient|payment/i.test(msg)) { skippedModels.add(skipKey); break; }
+      if (code === 403 || /region|billing address|not have access|not available in/i.test(msg)) { skippedModels.add(skipKey); break; }
+      if (![408, 429, 500, 502, 503, 504].includes(code) && !/overloaded|capacity|upstream/i.test(msg)) throw lastErr;
+      if (!gptDemo && attempt === 0) await new Promise(res => setTimeout(res, 1500));
     }
   }
-  throw new Error('None of the selected models could reply. Open Settings and choose the Free preset, or wait a minute and try again. For retired models, check openrouter.ai/models for available replacements.' + (lastErr ? ' Last problem: ' + lastErr.message : ''));
+  throw new Error((gptDemo ? 'GPT could not complete this request. Check the OpenRouter account credit and model access, or try again later.' : 'None of the selected models could reply. Open Settings and choose the Free preset, or wait a minute and try again. For retired models, check openrouter.ai/models for available replacements.') + (lastErr ? ' Last problem: ' + lastErr.message : ''));
 }
 function parseJSON(text) {
   let t = text.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
@@ -479,6 +495,7 @@ $('word').addEventListener('keydown', e => { if (e.key === 'Enter') mirror(); })
 let current = null, seeds = { A: 1, B: 2 };
 let cache = {};
 try { const c = JSON.parse(load('cache', '{}')); if (c && typeof c === 'object' && !Array.isArray(c)) cache = c; } catch (e) {}
+function clearModelCache() { cache = {}; store('cache', '{}'); renderHist(); }
 function remember(word, obj) { cache[word] = obj; const keys = Object.keys(cache); while (keys.length > 12) delete cache[keys.shift()]; store('cache', JSON.stringify(cache)); renderHist(); }
 function renderHist() {
   const k = Object.keys(cache);

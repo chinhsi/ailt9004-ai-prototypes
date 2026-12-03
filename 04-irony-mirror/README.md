@@ -39,3 +39,9 @@ The key is saved only inside your browser (localStorage). The file itself never 
 Open OpenCode in an empty folder and paste the prompt in `BUILD-IT-YOURSELF.md`. Then compare: did the agent's version name the irony type? Did it remember the rate limit? Did it think about who gets mocked?
 
 **Model update (3 December 2026):** the Free preset now uses Baidu ERNIE Flash with two NVIDIA Nemotron backups. Recognised old built-in lists saved in this browser update automatically; your keys, custom endpoint and teacher prompt stay saved. Retired models are skipped immediately. If every model is unavailable, open Settings and choose the Free preset, or wait a minute and try again. Availability changes; check <https://openrouter.ai/models> for replacements.
+
+## Classroom demo with your OpenRouter key
+
+Choose **OpenRouter GPT-4.1 Mini — classroom demo** in Settings, or open <https://chinhsi.github.io/ailt9004-ai-prototypes/04-irony-mirror/irony-mirror.html?preset=gpt&v=20261203-3>. This selects `openai/gpt-4.1-mini` using the key already saved in this browser. It needs OpenRouter credit and access to the model. No request is sent until you click Mirror it or a word. The mode requests JSON, prioritises lower-latency providers, and sends one application-level attempt without switching to free models. The result shows the text generation time. Picture generation is separate. Speed and account access must be checked before class; model availability does not guarantee either.
+
+Changing the text provider or model clears old text examples so a demo does not accidentally reuse an earlier model’s answer. Saved teacher prompts and keys are preserved.
