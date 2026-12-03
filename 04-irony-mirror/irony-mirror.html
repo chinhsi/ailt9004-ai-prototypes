@@ -73,6 +73,7 @@
   </div>
 </header>
 <main>
+<p class="hint" id="buildInfo">Version 2026-12-03.2</p>
 
 <!-- ============ Settings ============ -->
 <section id="settings" class="panel hidden">
@@ -85,6 +86,7 @@
   <div class="row"><label>API key</label><input id="apiKey" type="password" placeholder="paste your key from openrouter.ai/keys"></div>
   <div class="row"><label>Base URL</label><input id="baseUrl" value="https://openrouter.ai/api/v1"></div>
   <div class="row"><label>Model(s)</label><input id="model" value="baidu/ernie-5.5-flash-preview:free, nvidia/nemotron-3.5-lightning:free, nvidia/nemotron-3-ultra-550b-a55b:free"></div>
+  <p class="hint"><button id="resetModels" type="button">Restore free models</button> Restores the current free text models; keeps your keys and teacher prompt.</p>
   <div class="row"><label>Output language</label>
     <select id="lang">
       <option value="Traditional Chinese written standard Chinese 書面語 as in Hong Kong textbooks — NOT Cantonese colloquial: never use 嘅 係 喺 緊 嗰 冇 咗 啲 佢 乜 點解 邊度; use 的 是 在 正在 那 沒有 了 些 他/她 什麼 為什麼 哪裏">Chinese 中文（書面語）</option>
@@ -306,12 +308,19 @@ function syncPreset() {
     return b === base && m && m.split(',').map(x => x.trim()).join(',') === models;
   });
   $('preset').value = match ? match.value : 'custom';
+  $('buildInfo').textContent = 'Version 2026-12-03.2 · First text model: ' + (models.split(',')[0] || 'none selected');
 }
 syncPreset();
 ['baseUrl', 'model'].forEach(id => $(id).addEventListener('change', syncPreset));
 $('preset').addEventListener('change', () => {
   if ($('preset').value === 'custom') return;
   const [b, m] = $('preset').value.split('|'); $('baseUrl').value = b; $('model').value = m; store('baseUrl', b); store('model', m);
+  syncPreset();
+});
+$('resetModels').addEventListener('click', () => {
+  const [base, models] = $('preset').options[0].value.split('|');
+  $('baseUrl').value = base; $('model').value = models;
+  store('baseUrl', base); store('model', models); skippedModels.clear(); syncPreset();
 });
 function providerRows() { const p = $('imgProvider').value; $('imgRow').classList.toggle('hidden', p !== 'openai'); $('pollRow').classList.toggle('hidden', p !== 'pollinations-key'); }
 $('imgProvider').addEventListener('change', providerRows); providerRows();
