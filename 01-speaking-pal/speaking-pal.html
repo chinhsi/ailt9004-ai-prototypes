@@ -42,7 +42,7 @@
   <section id="settings">
     <div class="row"><label>AI provider</label>
       <select id="provider">
-        <option value="https://openrouter.ai/api/v1|qwen/qwen3.8-27b:free, inclusionai/ling-3.0-flash-fin:free, nvidia/nemotron-3-super-120b-a12b:free, nex-agi/nex-n2.5-pro:free">OpenRouter (free models, works in Hong Kong)</option>
+        <option value="https://openrouter.ai/api/v1|baidu/ernie-5.5-flash-preview:free, nvidia/nemotron-3.5-lightning:free, nvidia/nemotron-3-ultra-550b-a55b:free">OpenRouter (free models, works in Hong Kong)</option>
         <option value="custom|">Custom OpenAI-compatible endpoint</option>
       </select></div>
     <div class="row"><label>API key</label><input id="apiKey" type="password" placeholder="paste your key from openrouter.ai/keys"></div>
@@ -74,12 +74,12 @@
     <div class="row"><label>Scenario</label><input id="scenario" value="Ordering lunch at a cha chaan teng (茶餐廳)"></div>
     <div class="row"><label>Model preset</label>
       <select id="modelPreset">
-        <option value="qwen/qwen3.8-27b:free, inclusionai/ling-3.0-flash-fin:free, nvidia/nemotron-3-super-120b-a12b:free, nex-agi/nex-n2.5-pro:free">Free models (default — no credit needed)</option>
-        <option value="qwen/qwen3-max, moonshotai/kimi-k2.6, deepseek/deepseek-v4-pro-0813, inclusionai/ling-3.0-flash-fin:free, nvidia/nemotron-3-super-120b-a12b:free, nex-agi/nex-n2.5-pro:free">Premium models — Qwen / Kimi / DeepSeek (needs credit on your OpenRouter account; falls back to free)</option>
+        <option value="baidu/ernie-5.5-flash-preview:free, nvidia/nemotron-3.5-lightning:free, nvidia/nemotron-3-ultra-550b-a55b:free">Free models (default — no credit needed)</option>
+        <option value="qwen/qwen3.8-max-0902, moonshotai/kimi-k2.6, deepseek/deepseek-v4-pro-0813, baidu/ernie-5.5-flash-preview:free, nvidia/nemotron-3.5-lightning:free, nvidia/nemotron-3-ultra-550b-a55b:free">Premium models — Qwen / Kimi / DeepSeek (needs credit on your OpenRouter account; falls back to free)</option>
         <option value="">Custom (edit the list below)</option>
       </select></div>
-    <div class="row"><label>Model(s)</label><input id="model" value="qwen/qwen3.8-27b:free, inclusionai/ling-3.0-flash-fin:free, nvidia/nemotron-3-super-120b-a12b:free, nex-agi/nex-n2.5-pro:free"></div>
-    <p class="hint">Your key is stored only in this browser (localStorage). Never share the file with your key inside it. Voice input needs Chrome or Edge. Best Cantonese voices: Microsoft Edge ("… Online (Natural)" voices) or a "Google" voice in Chrome; Mac users can also install a Premium voice in System Settings → Accessibility → Spoken Content. Models: a comma-separated list, tried in order; busy, rate-limited or unpaid models are skipped automatically. Premium models cost about HK$0.01–0.03 per conversation turn. Hong Kong-billed accounts cannot use OpenAI/Anthropic/Google models on OpenRouter; the Premium preset uses Qwen, Kimi and DeepSeek instead.</p>
+    <div class="row"><label>Model(s)</label><input id="model" value="baidu/ernie-5.5-flash-preview:free, nvidia/nemotron-3.5-lightning:free, nvidia/nemotron-3-ultra-550b-a55b:free"></div>
+    <p class="hint">Your key is stored only in this browser (localStorage). Never share the file with your key inside it. Voice input needs Chrome or Edge. Best Cantonese voices: Microsoft Edge ("… Online (Natural)" voices) or a "Google" voice in Chrome; Mac users can also install a Premium voice in System Settings → Accessibility → Spoken Content. Models: a comma-separated list, tried in order; retired, busy, rate-limited or unpaid models are skipped automatically. Premium prices vary by model and conversation length; check openrouter.ai/models before adding credit. Hong Kong-billed accounts cannot use OpenAI/Anthropic/Google models on OpenRouter; the Premium preset uses Qwen, Kimi and DeepSeek instead.</p>
     <p style="margin:10px 0 0"><button class="act" id="start">Start conversation</button></p>
   </section>
 
@@ -103,7 +103,7 @@ const $ = id => document.getElementById(id);
 let history = [];      // OpenAI-style messages: [{role:'user'|'assistant', content}]
 let systemPrompt = '';
 let recognizing = false, recognition = null, discardResult = false;
-const unpaid = new Set();   // models that returned 402 this session — skipped silently afterwards
+const skippedModels = new Set();   // unavailable models, scoped to endpoint + API key for this session
 
 // ---------- settings persistence ----------
 try { if (localStorage.getItem('sp_lang') === 'zh-HK') localStorage.setItem('sp_lang', 'yue-Hant-HK'); } catch (e) {}
@@ -111,6 +111,27 @@ try { if (localStorage.getItem('sp_lang') === 'zh-HK') localStorage.setItem('sp_
   try { const v = localStorage.getItem('sp_' + id); if (v) $(id).value = v; } catch (e) {}
   $(id).addEventListener('change', () => { try { localStorage.setItem('sp_' + id, $(id).value); } catch (e) {} });
 });
+// Upgrade only recognised old built-in lists on OpenRouter; keep custom settings and keys.
+if ($('baseUrl').value.trim().replace(/\/+$/, '') === 'https://openrouter.ai/api/v1') {
+  const oldFreeNames = new Set(['qwen3.8-27b:free', 'ling-3.0-flash-fin:free', 'nemotron-3-super-120b-a12b:free', 'nex-n2.5-pro:free']);
+  const names = $('model').value.split(',').map(m => m.trim().split('/').pop()).filter(Boolean);
+  const oldPremiumNames = ['qwen3-max', 'kimi-k2.6', 'deepseek-v4-pro-0813', 'ling-3.0-flash-fin:free', 'nemotron-3-super-120b-a12b:free', 'nex-n2.5-pro:free'];
+  let replacement = '';
+  if (names.length && names.every(m => oldFreeNames.has(m))) replacement = $('modelPreset').options[0].value;
+  else if (names.join(',') === oldPremiumNames.join(',')) replacement = $('modelPreset').options[1].value;
+  if (replacement) {
+    $('model').value = replacement;
+    try { localStorage.setItem('sp_model', replacement); } catch (e) {}
+  }
+  $('provider').value = $('provider').options[0].value;
+  try { localStorage.setItem('sp_provider', $('provider').value); } catch (e) {}
+}
+function syncModelPreset() {
+  const match = [...$('modelPreset').options].find(o => o.value === $('model').value);
+  $('modelPreset').value = match ? match.value : '';
+}
+syncModelPreset();
+$('model').addEventListener('change', syncModelPreset);
 $('toggleSettings').onclick = () => $('settings').classList.toggle('hidden');
 $('modelPreset').addEventListener('change', () => {
   if (!$('modelPreset').value) return;
@@ -126,6 +147,7 @@ $('provider').addEventListener('change', () => {
   const [base, models] = $('provider').value.split('|');
   if (base !== 'custom') { $('baseUrl').value = base; $('model').value = models; }
   try { localStorage.setItem('sp_baseUrl', $('baseUrl').value); localStorage.setItem('sp_model', $('model').value); } catch (e) {}
+  syncModelPreset();
 });
 
 // ---------- UI helpers ----------
@@ -244,7 +266,8 @@ async function callAI(messages) {
   if (!models.length) throw new Error('No model set — choose a Model preset in Settings.');
   let lastErr = null;
   for (const model of models) {
-    if (unpaid.has(model)) continue;
+    const skipKey = JSON.stringify([base, key, model]);
+    if (skippedModels.has(skipKey)) continue;
     for (let attempt = 0; attempt < 2; attempt++) {
       const body = { model, temperature: 0.8, messages: [{ role: 'system', content: systemPrompt }, ...messages] };
       const r = await fetch(base + '/chat/completions', {
@@ -259,22 +282,29 @@ async function callAI(messages) {
       }
       lastErr = new Error((data.error && (data.error.message || data.error)) ? (data.error.message || JSON.stringify(data.error)) : 'HTTP ' + r.status);
       const msg = lastErr.message;
+      if ([404, 410].includes(r.status) || /no longer available|no provider|no endpoints|model.*(?:not found|does not exist)/i.test(msg)) {
+        skippedModels.add(skipKey);
+        sys('"' + model + '" is no longer available — trying the next model.');
+        break;
+      }
       if (r.status === 402 || /credit|insufficient|payment/i.test(msg)) {          // premium model without credit
-        unpaid.add(model);
+        skippedModels.add(skipKey);
         sys('"' + model + '" needs credit on your OpenRouter account — using the next model for the rest of this session. (Add credit at openrouter.ai/credits, or choose the Free preset.)');
         break;
       }
       if (r.status === 403 || /region|billing address|not have access|not available in/i.test(msg)) {   // model blocked for this account's region
-        unpaid.add(model);
+        skippedModels.add(skipKey);
         sys('"' + model + '" is not available for your account\'s region — using the next model for the rest of this session. (Hong Kong accounts cannot use OpenAI, Anthropic or Google models on OpenRouter.)');
         break;
       }
-      if (![429, 502, 503, 404].includes(r.status)) throw lastErr;   // real error: stop
-      $('status').textContent = model + ' busy, retrying…';
-      await new Promise(res => setTimeout(res, 1500));
+      if (![429, 502, 503].includes(r.status) && !/overloaded|capacity|upstream/i.test(msg)) throw lastErr;   // real error: stop
+      if (attempt === 0) {
+        $('status').textContent = model + ' busy, retrying…';
+        await new Promise(res => setTimeout(res, 1500));
+      }
     }
   }
-  throw lastErr;
+  throw new Error('None of the selected models could reply. Open Settings and choose Free models, or wait a minute and try again. If the models have been retired, check openrouter.ai/models for available replacements.');
 }
 function buildSystemPrompt() {
   return `You are "Pal", a friendly conversation partner helping a Hong Kong student practise speaking ${langName()}.

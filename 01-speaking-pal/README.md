@@ -23,7 +23,7 @@ Open the file in any text editor (Notepad, TextEdit, VS Code) and change:
 - the level labels (`id="level"`),
 - the persona and correction rules in `buildSystemPrompt()` — e.g. "correct every mistake immediately" for an accuracy-focused version, or "you are a job interviewer" for a Secondary 6 mock interview,
 - `temperature` (0.8 = lively; 0.3 = predictable),
-- the **Model preset** in Settings: *Free* (default), *Premium* (Qwen3 Max / Kimi K2.6 / DeepSeek via OpenRouter — noticeably better Chinese and Cantonese; needs credit on your OpenRouter account, roughly HK$0.01–0.03 per turn; if there is no credit, or a model is blocked for your region, the page says so once and drops back to the next model). Note: accounts with a Hong Kong billing address cannot use OpenAI, Anthropic or Google models on OpenRouter, so they are not in the preset, or *Custom* — any OpenAI-compatible endpoint (a school server, a paid provider, a local model).
+- the **Model preset** in Settings: *Free* (default), *Premium* (Qwen / Kimi / DeepSeek via OpenRouter — noticeably better Chinese and Cantonese; needs credit on your OpenRouter account, prices vary by model and conversation length; if there is no credit, or a model is blocked for your region, the page says so once and drops back to the next model). Note: accounts with a Hong Kong billing address cannot use OpenAI, Anthropic or Google models on OpenRouter, so they are not in the preset, or *Custom* — any OpenAI-compatible endpoint (a school server, a paid provider, a local model).
 
 Reload the page after saving.
 
@@ -34,7 +34,7 @@ Reload the page after saving.
 - Text-to-speech voices come from your browser/computer, and quality varies a lot. Settings → **Voice** lists what you have; the page auto-picks the best. Most natural Cantonese: **Microsoft Edge** ("HiuGaai/HiuMaan/WanLung Online (Natural)"), then a "Google 粤語" voice in Chrome. On a Mac the built-in *Sinji* voice sounds robotic — install its Premium version in System Settings → Accessibility → Spoken Content → System Voice → Manage Voices → 中文（香港）.
 - Free models may use your prompts for training. Do not put student names or personal details in the conversation.
 - If the first model is busy or rate-limited (HTTP 429/503) the page silently retries and then falls back to the next model in the list.
-- Free open models are weaker than the big commercial ones at Cantonese. `google/gemma-4-31b-it:free` is better at Cantonese but often rate-limited; add it at the front of the model list when you want to try it. Avoid `openrouter/free` (auto-router): it can route to a safety-classifier model.
+- The Free preset uses Baidu ERNIE Flash with two NVIDIA Nemotron backups (checked 3 December 2026). Old built-in lists saved in your browser update automatically; your API key stays saved. Retired models are skipped without retrying. Free-model availability changes: check <https://openrouter.ai/models> if every model fails. Avoid `openrouter/free`: it may choose a model unsuitable for conversation practice.
 
 ## Build it yourself with the CLI
 
